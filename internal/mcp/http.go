@@ -36,17 +36,16 @@ type HTTPOptions struct {
 // Authorization: Bearer header. This prevents a web-UI session from
 // accidentally granting MCP access through CSRF.
 //
-// The underlying StreamableHTTPHandler is allocated once (not per-request) so
-// that it can maintain session state across the multiple HTTP round-trips that
-// the streamable MCP protocol requires (e.g. the POST that initialises a
-// session followed by the GET that opens the SSE stream). The bearer token is
-// read from the incoming request inside the per-session factory, so each new
-// MCP session still gets its own navarisd client scoped to the caller's token.
+// The underlying StreamableHTTPHandler is allocated once (not per-request) and
+// runs stateless (the 2026-07-28 sessionless protocol; earlier clients still
+// work, GET/DELETE just return 405). The bearer token is read from the
+// incoming request inside the per-session factory, so each request still gets
+// its own navarisd client scoped to the caller's token.
+//
+// The handler is wrapped in net/http's cross-origin protection, which rejects
+// cross-site browser requests; the SDK dropped its own default for this in
+// v1.9.x.
 func NewHTTPHandler(opts HTTPOptions) http.Handler {
-	// mcpHandler is stateful: it maps session IDs to live MCP sessions.
-	// Creating it once here (rather than per HTTP request) lets follow-up
-	// requests (e.g. the SSE GET after the initialising POST) find their
-	// session by ID.
 	mcpHandler := mcpsdk.NewStreamableHTTPHandler(func(req *http.Request) *mcpsdk.Server {
 		bearer := extractBearer(req)
 		c := client.NewClient(client.WithURL(opts.LocalAPIURL), client.WithToken(bearer))
@@ -55,9 +54,9 @@ func NewHTTPHandler(opts HTTPOptions) http.Handler {
 			ReadOnly:   opts.ReadOnly,
 			MaxTimeout: opts.MaxTimeout,
 		})
-	}, nil)
+	}, &mcpsdk.StreamableHTTPOptions{Stateless: true})
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		bearer := extractBearer(r)
 
 		// Reject anything without a valid bearer when auth is enabled.
@@ -74,7 +73,7 @@ func NewHTTPHandler(opts HTTPOptions) http.Handler {
 		}
 
 		mcpHandler.ServeHTTP(w, r)
-	})
+	}))
 }
 
 // extractBearer pulls the token from an Authorization: Bearer <token> header.

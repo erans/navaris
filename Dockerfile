@@ -1,9 +1,8 @@
-# Supply-chain: Go image pinned to 1.26.5-bookworm (matches go.mod).
-# To enforce digest pin (recommended), resolve via:
-#   docker buildx imagetools inspect golang:1.26.5-bookworm --format '{{json .Manifest}}' | jq -r .digest
-# Then append @sha256:<digest> to each FROM golang line (e.g. ...-bookworm@sha256:...).
-# Placeholder digest (replace before enforcing):
-ARG GOLANG_IMAGE_DIGEST=sha256:6c5605ab3a9a9fb3c4eafe5b3d63cdbf3881caf113262b67862547b54a9db599
+# Supply-chain: Go image pinned to 1.27.5-bookworm@digest (matches go.mod).
+# Digest resolved via:
+#   docker buildx imagetools inspect golang:1.27.5-bookworm --format '{{json .Manifest}}' | jq -r .digest
+# Re-resolve and bump both the tag and this digest together.
+ARG GOLANG_IMAGE_DIGEST=sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
 # Supply-chain: Firecracker tgz SHA256 — resolve via:
 #   curl -fsSL https://github.com/firecracker-microvm/firecracker/releases/download/v1.15.0/sha256sums.txt | grep firecracker
 ARG FC_SHA256=REPLACE_WITH_REAL_SHA256_FOR_firecracker-v1.15.0.tgz
@@ -23,7 +22,7 @@ COPY web/ ./
 RUN npm run build
 
 # ---- Stage 1: Build Go binaries ----
-FROM golang:1.26.5-bookworm AS build
+FROM golang:1.27.5-bookworm@${GOLANG_IMAGE_DIGEST} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

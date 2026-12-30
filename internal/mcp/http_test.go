@@ -48,6 +48,27 @@ func TestHTTPHandler_RejectsCookieAuth(t *testing.T) {
 	}
 }
 
+// TestHTTPHandler_RejectsCrossOrigin confirms the net/http cross-origin guard
+// rejects a cross-site browser POST that carries a valid bearer token.
+func TestHTTPHandler_RejectsCrossOrigin(t *testing.T) {
+	handler := internalmcp.NewHTTPHandler(internalmcp.HTTPOptions{
+		LocalAPIURL: "http://127.0.0.1:0",
+		AuthToken:   "secret",
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Authorization", "Bearer secret")
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d", rec.Code)
+	}
+}
+
 // TestHTTPHandler_AcceptsBearerToken verifies that a valid bearer token reaches
 // the MCP server and that the tools list is non-empty — confirming the full
 // auth→handler→NewServer path works end-to-end over HTTP.

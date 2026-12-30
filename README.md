@@ -124,7 +124,7 @@ Available tags are listed at <https://hub.docker.com/r/erans/navaris/tags>. The 
 
 ### Prerequisites
 
-- Go 1.26+
+- Go 1.27.5+
 - For Incus backend: a running Incus daemon
 - For Firecracker backend: Firecracker binary, jailer, a Linux kernel, and `/dev/kvm` access
 

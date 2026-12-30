@@ -1,0 +1,46 @@
+name: Go Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/go-test.yml'
+  pull_request:
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/go-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Vet
+        run: go vet ./... && go vet -tags 'firecracker incus integration' ./...
+
+      - name: Unit tests
+        run: go test ./...
+
+      - name: Provider tests (build tags)
+        run: |
+          go test -tags firecracker ./internal/provider/firecracker/...
+          go test -tags incus ./internal/provider/incus/...
