@@ -1,18 +1,27 @@
 package agent
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mdlayher/vsock"
 )
 
 // TestRunBoostProxy_ServerUnreachable verifies the proxy responds with 502
-// when the upstream vsock is unavailable. Tests the path that runs in CI
-// without /dev/vsock.
+// when the upstream vsock is unavailable. The dialer is stubbed so the test
+// does not depend on the host having (or lacking) a vsock transport.
 func TestRunBoostProxy_ServerUnreachable(t *testing.T) {
+	origDial := vsockDial
+	vsockDial = func(uint32, uint32, *vsock.Config) (*vsock.Conn, error) {
+		return nil, errors.New("vsock unavailable")
+	}
+	t.Cleanup(func() { vsockDial = origDial })
+
 	tmp := t.TempDir()
 	sock := filepath.Join(tmp, "g.sock")
 
