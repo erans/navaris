@@ -218,11 +218,14 @@ func (p *Provider) patchBalloon(ctx context.Context, vmID string, amountMib int6
 			WithTimeout(fcReqTimeout)
 		if _, err := fc.Operations.PatchBalloon(params); err == nil {
 			return nil
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		} else if !strings.Contains(err.Error(), "not activated") && !errors.Is(err, context.DeadlineExceeded) {
+			// A per-request timeout (fcReqTimeout) is retried like "not
+			// activated": the guest is up but Firecracker was slow to answer.
+			return err
 		} else {
 			lastErr = err
-			if !strings.Contains(err.Error(), "not activated") {
-				return err
-			}
 		}
 		select {
 		case <-ctx.Done():

@@ -47,10 +47,14 @@ func RunBoostProxy(ctx context.Context, listenPath string, vsockPort uint32) err
 	}
 }
 
+// vsockDial is swapped in tests so the unreachable-upstream path does not
+// depend on whether the test host has a vsock transport.
+var vsockDial = vsock.Dial
+
 func pipeToVsock(ctx context.Context, in net.Conn, vsockPort uint32) {
 	defer in.Close()
 
-	out, err := vsock.Dial(2, vsockPort, nil)
+	out, err := vsockDial(2, vsockPort, nil)
 	if err != nil {
 		io.WriteString(in, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		return

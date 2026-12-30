@@ -153,17 +153,6 @@ func (p *Provider) createLiveSnapshot(ctx context.Context, vmID, vmDir, snapDir 
 		return nil, fmt.Errorf("firecracker live snapshot connect %s: %w", vmID, err)
 	}
 
-	// Pause -> snapshot -> copy -> resume.
-	// fcReqTimeout matches the SDK high-level client's default per-request
-	// timeout (defaultFirecrackerRequestTimeout = 500ms), which the previous
-	// machine.PatchVM wrapper applied via context.WithTimeout.
-	const fcReqTimeout = 500 * time.Millisecond
-	if _, err := fc.Operations.PatchVM(operations.NewPatchVMParamsWithContext(ctx).
-		WithBody(&models.VM{State: fcsdk.String(models.VMStatePaused)}).
-		WithTimeout(fcReqTimeout)); err != nil {
-		return nil, fmt.Errorf("firecracker pause %s: %w", vmID, err)
-	}
-
 	// Ensure we resume even if something fails.
 	// Use a fresh context for cleanup so cancellation of the parent doesn't prevent resume.
 	var snapErr error
@@ -172,12 +161,27 @@ func (p *Provider) createLiveSnapshot(ctx context.Context, vmID, vmDir, snapDir 
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			if _, rerr := fc.Operations.PatchVM(operations.NewPatchVMParamsWithContext(cleanupCtx).
-				WithBody(&models.VM{State: fcsdk.String(models.VMStateResumed)}).
-				WithTimeout(fcReqTimeout)); rerr != nil {
+				WithBody(&models.VM{State: fcsdk.String(models.VMStateResumed)})); rerr != nil {
 				slog.Error("firecracker: failed to resume after snapshot error", "vm", vmID, "error", rerr)
 			}
 		}
 	}()
+
+	// Pause -> snapshot -> copy -> resume.
+	// fcReqTimeout matches the SDK high-level client's default per-request
+	// timeout (defaultFirecrackerRequestTimeout = 500ms), which the previous
+	// machine.PatchVM wrapper applied via context.WithTimeout.
+	// The resume request itself is bounded by the 10s cleanup ctx above, not by
+	// fcReqTimeout, so a slow resume does not leave the VM paused.
+	const fcReqTimeout = 500 * time.Millisecond
+	if _, err := fc.Operations.PatchVM(operations.NewPatchVMParamsWithContext(ctx).
+		WithBody(&models.VM{State: fcsdk.String(models.VMStatePaused)}).
+		WithTimeout(fcReqTimeout)); err != nil {
+		// The pause may have applied server-side even though the client saw a
+		// timeout, so arm the deferred resume before returning.
+		snapErr = err
+		return nil, fmt.Errorf("firecracker pause %s: %w", vmID, err)
+	}
 
 	// Create Firecracker memory snapshot.
 	// With jailer, paths are relative to the chroot root.
@@ -223,10 +227,10 @@ func (p *Provider) createLiveSnapshot(ctx context.Context, vmID, vmDir, snapDir 
 		}
 	}
 
-	// Resume the VM.
+	// Resume the VM. No per-request timeout: the parent ctx bounds it, and a
+	// 500ms cap here could leave a paused VM behind on a busy host.
 	if _, err := fc.Operations.PatchVM(operations.NewPatchVMParamsWithContext(ctx).
-		WithBody(&models.VM{State: fcsdk.String(models.VMStateResumed)}).
-		WithTimeout(fcReqTimeout)); err != nil {
+		WithBody(&models.VM{State: fcsdk.String(models.VMStateResumed)})); err != nil {
 		return nil, fmt.Errorf("firecracker resume %s: %w", vmID, err)
 	}
 	snapErr = nil // Clear so defer doesn't try to resume again.

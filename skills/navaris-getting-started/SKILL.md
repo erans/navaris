@@ -11,7 +11,7 @@ Gets a user from zero to "I just exec'd something in a sandbox" with minimum fri
 
 ### Install
 
-From source (requires Go 1.26+):
+From source (requires Go 1.27.5+):
 ```bash
 go build -o navaris ./cmd/navaris
 sudo mv navaris /usr/local/bin/       # optional; keep local if preferred
